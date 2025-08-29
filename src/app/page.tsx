@@ -1,103 +1,181 @@
-import Image from "next/image";
+'use client';
 
-export default function Home() {
+import { useState, useEffect, useCallback } from 'react';
+import { Task, CreateTaskDto, UpdateTaskDto, TaskFilters, TaskStatus } from '@/types/task';
+import { taskService } from '@/services/api';
+import TaskForm from '@/components/TaskForm';
+import TaskItem from '@/components/TaskItem';
+import TaskFiltersComponent from '@/components/TaskFilters';
+import Loading from '@/components/Loading';
+import ErrorBoundary from '@/components/ErrorBoundary';
+import { AlertCircle } from 'lucide-react';
+// CSS global já é importado em layout.tsx
+
+export default function HomePage() {
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [filters, setFilters] = useState<TaskFilters>({});
+
+  const loadTasks = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const data = await taskService.getTasks(filters);
+      setTasks(data);
+    } catch (err) {
+      setError('Erro ao carregar tarefas. Verifique sua conexão.');
+      console.error('Error loading tasks:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [filters]);
+
+  useEffect(() => {
+    loadTasks();
+  }, [loadTasks]);
+
+  const handleCreateTask = async (data: CreateTaskDto) => {
+    try {
+      const newTask = await taskService.createTask(data);
+      setTasks(prev => [newTask, ...prev]);
+    } catch (err) {
+      console.error('Error creating task:', err);
+      throw err;
+    }
+  };
+
+  const handleUpdateTask = async (id: string, data: UpdateTaskDto) => {
+    try {
+      const updatedTask = await taskService.updateTask(id, data);
+      setTasks(prev => prev.map(task => 
+        task.id === id ? { ...task, ...updatedTask } : task
+      ));
+    } catch (err) {
+      console.error('Error updating task:', err);
+      throw err;
+    }
+  };
+
+  const handleToggleComplete = async (id: string, currentStatus: TaskStatus) => {
+    const newStatus = currentStatus === TaskStatus.COMPLETED 
+      ? TaskStatus.PENDING 
+      : TaskStatus.COMPLETED;
+    try {
+      await handleUpdateTask(id, { status: newStatus });
+    } catch (err) {
+      console.error('Error toggling task completion:', err);
+    }
+  };
+
+  const handleToggleFavorite = async (id: string, isFavorite: boolean) => {
+    try {
+      await handleUpdateTask(id, { isFavorite });
+    } catch (err) {
+      console.error('Error toggling task favorite:', err);
+    }
+  };
+
+  const handleDeleteTask = async (id: string) => {
+    try {
+      await taskService.deleteTask(id);
+      setTasks(prev => prev.filter(task => task.id !== id));
+    } catch (err) {
+      console.error('Error deleting task:', err);
+      throw err;
+    }
+  };
+
+  const handleSearchChange = (search: string) => {
+    // Atualiza o filtro de busca, removendo-o se estiver vazio.
+    // Isso também irá acionar o useEffect para recarregar as tarefas.
+    setFilters(prev => ({ ...prev, search: search || undefined }));
+  };
+
+  const favoriteTasks = tasks
+    .filter(task => task.isFavorite)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+  const otherTasks = tasks
+    .filter(task => !task.isFavorite)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
-
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+    <ErrorBoundary>
+      <div className="tailwind">
+        <div className="">
+          <div className="min-h-screen bg-gray-50 font-sans">
+            <div className="max-w-6xl mx-auto p-6">
+              <div className="flex items-center justify-between mb-8">
+                <h1 className="text-3xl">
+                  Core Notes
+                </h1>
+                <div className="w-64">
+                  <TaskFiltersComponent
+                    value={filters.search || ''}
+                    onSearchChange={handleSearchChange}
+                    />
+                </div>
+              </div>
+              <div className="mb-8 bg-white">
+                <TaskForm onSubmit={handleCreateTask} />
+              </div>
+              {/* Main Content */}
+              {error && (
+                <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-6 flex items-start gap-3">
+                  <AlertCircle className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-red-800 font-medium">Erro ao carregar tarefas</p>
+                    <p className="text-red-600 text-sm mt-1">{error}</p>
+                    <button
+                      onClick={() => loadTasks()}
+                      className="mt-2 text-sm text-red-700 hover:text-red-800 underline"
+                    >
+                      Tentar novamente
+                    </button>
+                  </div>
+                </div>
+              )}
+              {favoriteTasks.length > 0 && (
+                <div className="mb-8">
+                  <h2 className="mb-4">Favorites</h2>
+                  <div className="grid [grid-template-columns:repeat(auto-fill,minmax(16rem,1fr))] gap-3">
+                    {favoriteTasks.map(task => (
+                      <TaskItem
+                        key={task.id}
+                        task={task}
+                        onToggleComplete={handleToggleComplete}
+                        onToggleFavorite={handleToggleFavorite}
+                        onUpdate={handleUpdateTask}
+                        onDelete={handleDeleteTask}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div>
+                {otherTasks.length > 0 && (
+                  <div>
+                    <h2 className="mb-4">Others</h2>
+                    <div className="grid [grid-template-columns:repeat(auto-fill,minmax(16rem,1fr))] gap-3">
+                      {otherTasks.map(task => (
+                        <TaskItem
+                          key={task.id}
+                          task={task}
+                          onToggleComplete={handleToggleComplete}
+                          onToggleFavorite={handleToggleFavorite}
+                          onUpdate={handleUpdateTask}
+                          onDelete={handleDeleteTask}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
+      </div>
+    </ErrorBoundary>
   );
 }
